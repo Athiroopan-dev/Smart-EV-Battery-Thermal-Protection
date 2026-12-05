@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Smart EV Battery Thermal Protection</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<header>
+  <h1>Smart EV Battery Thermal Protection</h1>
+  <div class="row">
+    <label for="mode">Source</label>
+    <select id="mode"><option value="live">Live ESP32</option><option value="demo">Demo (simulated)</option></select>
+    <button id="reconnect">Reconnect</button>
+    <button id="theme" aria-label="Switch theme">Theme</button>
+  </div>
+</header>
+<div class="banner sim" id="demoBanner" hidden role="status">SIMULATED DATA: all readings, limits and controls are simulated. This is not your ESP32.</div>
+<div class="banner" id="cfgBanner" hidden role="status"></div>
+<div class="banner crit" id="err" hidden role="alert"></div>
+<nav aria-label="Pages" id="nav"></nav>
+
+<section id="p-overview" class="grid" aria-label="Overview"></section>
+
+<section id="p-battery" hidden style="display:grid;gap:16px" aria-label="Select battery">
+  <div class="panel"><h2>Active battery</h2><div id="batActive"></div></div>
+  <div class="panel" id="limP" hidden><h2>Warning and critical limits for the active battery</h2><div id="limRef" class="mu"></div>
+    <div class="row" style="margin-top:8px"><label>Warning<input id="lim-w" type="number" step="any"></label><label>Critical<input id="lim-c" type="number" step="any"></label><button id="lim-save">Save limits</button><button id="lim-clear">Clear</button></div><div id="lim-err" class="s-critical" role="alert"></div></div>
+  <div class="panel"><div class="row"><h2 style="margin:0">Available batteries</h2><label for="bsearch">Search</label><input id="bsearch" type="search" autocomplete="off"></div><div id="batList" class="grid" style="margin-top:12px"></div></div>
+  <div class="panel" id="batCustomP" hidden><h2>Custom configuration</h2>
+    <div class="f"><label>Name<input id="cu-name" maxlength="40"></label><label>Nominal voltage (V)<input id="cu-v" type="number" step="any"></label><label>Capacity (Ah)<input id="cu-ah" type="number" step="any"></label>
+    <label>Series cells<input id="cu-s" type="number"></label><label>Parallel cells<input id="cu-p" type="number"></label>
+    <label>Warning limit<input id="cu-w" type="number" step="any"></label><label>Critical limit<input id="cu-c" type="number" step="any"></label>
+    <p class="mu" style="margin:0">Allowed ranges come from CONFIG.customBattery.limits (documented firmware limits).</p><div id="cu-err" class="s-critical" role="alert"></div>
+    <div><button id="cu-review">Apply custom battery</button></div></div></div>
+  <div class="panel" id="batReviewP" hidden><h2>Review selection</h2><div id="batReview"></div></div>
+</section>
+<section id="p-live" hidden aria-label="Live data" style="display:grid;gap:16px">
+  <div class="panel">
+    <div class="row">
+      <label for="range">Range</label>
+      <select id="range"><option value="60000">1 min</option><option value="300000">5 min</option><option value="900000">15 min</option><option value="3600000">1 hour</option><option value="0">Whole session</option></select>
+      <button id="pause" aria-pressed="false">Pause charts</button>
+      <button id="export">Export CSV</button>
+      <span id="series" class="row" role="group" aria-label="Readings to display"></span>
+    </div>
+    <div id="charts"></div>
+    <textarea id="csvbox" hidden readonly aria-label="CSV data"></textarea>
+  </div>
+  <div class="panel"><h2>Range statistics</h2><div class="scroll" id="stats"></div></div>
+  <div class="panel"><div class="row"><h2 style="margin:0">Timestamped readings</h2><label for="tsort">Sort</label><select id="tsort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="hi">Highest temperature</option></select><label for="tfilt">Filter</label><select id="tfilt"><option value="">All rows</option><option value="warn">At or above warning limit</option><option value="miss">Rows with missing values</option></select></div><div class="scroll" id="table"></div></div>
+</section>
+
+<section id="p-controls" hidden class="panel" aria-label="Controls">
+  <h2>Cooling and system controls</h2><div id="ctl"></div>
+  <h2 style="margin-top:16px">Command results</h2><div id="cmdres" class="mu" aria-live="polite"></div>
+</section>
+
+<section id="p-alerts" hidden class="panel" aria-label="Alerts">
+  <h2>Active alerts</h2><div id="alertList" aria-live="polite"></div>
+  <h2 style="margin-top:16px">Browser notifications</h2>
+  <div class="row"><button id="notifyBtn" aria-pressed="false"></button><span id="notifyNote" class="mu"></span></div>
+</section>
+
+<section id="p-history" hidden style="display:grid;gap:16px" aria-label="History and reports">
+  <div class="panel"><h2>Report range</h2>
+    <p class="mu">History is limited to data collected while this page is open and connected. It is not permanent or complete, and the ESP32 supplies no history (not configured). Reloading the page clears it.</p>
+    <div class="row"><label>From<input type="datetime-local" id="rfrom"></label><label>To<input type="datetime-local" id="rto"></label><button id="rexp">Export CSV for range</button></div>
+    <div id="rep" class="scroll"></div><textarea id="csvbox2" hidden readonly aria-label="CSV data"></textarea></div>
+  <div class="panel"><h2>Session summary</h2><div id="session"></div></div>
+  <div class="panel"><div class="row"><h2 style="margin:0">Event log</h2><label for="evf">Filter</label>
+    <select id="evf"><option value="">All events</option><option value="threshold">Threshold crossings</option><option value="connection">Connection</option><option value="mode">Mode changes</option><option value="control">Control actions</option></select></div>
+    <p class="mu">The ESP32 provides no event log (not configured). Each entry shows its source: generated by this website, or a change reported in ESP32 data.</p>
+    <div class="scroll" id="events"></div></div>
+</section>
+
+<section id="p-settings" hidden style="display:grid;gap:16px" aria-label="Settings">
+  <div class="panel"><h2>Active battery</h2><div id="batset"></div></div>
+  <div class="panel"><h2>Website display (saved in this browser only; sends nothing to the ESP32)</h2>
+    <form class="f" id="wf" novalidate>
+      <label>Theme<select id="w-th"><option value="">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label>Temperature units<select id="w-tu"><option value="C">Celsius</option><option value="F">Fahrenheit</option></select></label>
+      <p class="mu" style="margin:0">Fahrenheit needs CONFIG.units.temperature set to °C.</p>
+      <label>Dashboard layout<select id="w-ly"><option value="standard">Standard (all cards)</option><option value="custom">Customizable</option></select></label>
+      <fieldset id="w-cards"><legend>Overview cards (customizable layout)</legend></fieldset>
+      <fieldset id="w-cols"><legend>Data table columns</legend></fieldset>
+      <label>Default chart range<select id="w-rg"><option value="60000">1 min</option><option value="300000">5 min</option><option value="900000">15 min</option><option value="3600000">1 hour</option><option value="0">Whole session</option></select></label>
+      <label>Screen refresh<select id="w-ui"><option value="1000">Every 1 s</option><option value="2000">Every 2 s</option><option value="5000">Every 5 s</option></select></label>
+      <label style="display:flex"><input type="checkbox" id="w-demo"> Demo mode (shows SIMULATED DATA)</label>
+      <p class="mu" style="margin:0">Charts shown are chosen on Live Monitoring. Browser alerts are enabled on Alerts and Events. Language: English only (no translations implemented). Changes save automatically.</p>
+    </form></div>
+  <div class="panel"><h2>Connection (how this website reaches the ESP32; sends no command)</h2>
+    <form class="f" id="sf" novalidate>
+      <label>Communication method<select id="s-tr"><option value="">Not configured</option><option value="http">Wi-Fi: HTTP polling</option><option value="websocket">Wi-Fi: WebSocket</option><option value="serial">USB serial (Web Serial)</option></select></label>
+      <label>ESP32 address (HTTP or WebSocket URL)<input id="s-ep" placeholder="http://… or ws://…" autocomplete="off"></label>
+      <label>Serial baud rate<select id="s-bd"><option value="">Not configured</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option><option>230400</option></select></label>
+      <label>Update interval (ms)<input id="s-iv" type="number" inputmode="numeric"></label>
+      <p class="mu" style="margin:0">Never enter Wi-Fi passwords or API keys. They are rejected in the address.</p>
+      <div id="s-err" class="s-critical" role="alert"></div>
+      <div class="row"><button type="submit">Save connection</button><button type="button" id="s-reset">Reset connection</button></div>
+    </form></div>
+  <div class="panel"><h2>ESP32 device settings (sent to the device)</h2>
+    <p class="mu" style="margin:0">Not configured. No firmware-supported setting is listed in CONFIG.controls.setpoints. Any you add appear on Controls and ask for confirmation before sending.</p></div>
+</section>
+<section id="p-diag" hidden style="display:grid;gap:16px" aria-label="Connection diagnostics">
+  <div class="panel"><h2>Connection</h2><div id="diag"></div>
+    <div class="row" style="margin-top:8px"><button id="reconnect2">Reconnect</button><button id="ctest">Test connection</button></div><p id="ctres" class="mu" role="status"></p></div>
+  <div class="panel"><h2>Expected message format</h2><div id="fmtbox"></div></div>
+</section>
+</main>
+<dialog id="dlg"><form method="dialog"><p id="dlgText"></p><div class="row"><button value="no">Cancel</button><button value="yes">Confirm</button></div></form></dialog>
+
+<script src="script.js"></script>
+</body>
+</html>
